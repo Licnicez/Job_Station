@@ -25,9 +25,9 @@ export default function App() {
 
   // ── Users & Auth ──
   const [users, setUsers] = useState([
-    { id: "u1", name: "สมชาย",   role: "พนักงาน", pin: "1111" },
-    { id: "u2", name: "สมหญิง",  role: "ดิวตี้",   pin: "2222" },
-    { id: "u3", name: "วิชัย",   role: "ผู้จัดการ", pin: "3333" },
+    { id: "u1", name: "พนักงาน",   role: "พนักงาน", pin: "1111" },
+    { id: "u2", name: "ดิวตี้",  role: "ดิวตี้",   pin: "2222" },
+    { id: "u3", name: "ผู้จัดการ",   role: "ผู้จัดการ", pin: "3333" },
   ]);
   const [currentUser, setCurrentUser] = useState(null);
   const [loginName,   setLoginName]   = useState("");
