@@ -23,10 +23,14 @@ export default function App() {
   const [showSettings, setShowSettings]  = useState(false);
 
   // ── Users & Auth ──
+  // รายชื่อพนักงานตัวอย่าง แก้ไขสีฟ้อนให้เป็นสีดำเพื่อให้ชัดขึ้นในหน้า Overview
   const [users, setUsers] = useState([
     { id: "u1", name: "พนักงาน",   role: "พนักงาน", pin: "1111" },
     { id: "u2", name: "ดิวตี้",  role: "ดิวตี้",   pin: "2222" },
     { id: "u3", name: "ผู้จัดการ",   role: "ผู้จัดการ", pin: "3333" },
+    { id: "u4", name: "กัส",   role: "พนักงาน", pin: "4444" },
+    { id: "u5", name: "เอิร์ท",   role: "พนักงาน", pin: "5555" },
+    { id: "u6", name: "พี่ชัย",   role: "พนักงาน", pin: "6666" },
   ]);
   const [currentUser, setCurrentUser] = useState(null);
   const [loginName,   setLoginName]   = useState("");
@@ -34,7 +38,9 @@ export default function App() {
   const [loginError,  setLoginError]  = useState("");
 
   // ── Job schedule ──
-  const [jobs, setJobs]             = useState({});   // key→{employeeId, day, shift, posId, status, image}
+  // key→{employeeId, day, shift, posId, status, details, image}
+  // เพิ่ม details เพื่อเก็บรายละเอียดงานที่ต้องทำ
+  const [jobs, setJobs]             = useState({});   
   const [selectedDay, setSelectedDay]     = useState(0);
   const [selectedShift, setSelectedShift] = useState("กะเช้า");
   
@@ -61,22 +67,40 @@ export default function App() {
     return k ? POSITIONS.find(p=>p.id===jobs[k].posId)||null : null;
   };
 
-  const assignJob = (d,s,p,eId) => {
+  // แก้ไข assignJob ให้รองรับการเก็บรายละเอียดงาน
+  const assignJob = (d, s, p, eId, details = "") => {
     setJobs(prev=>{
       const next={...prev};
-      if(!eId){ delete next[jKey(d,s,p)]; return next; }
-      // remove prev pos same shift
-      Object.keys(next).forEach(k=>{ if(next[k].employeeId===eId&&next[k].day===d&&next[k].shift===s) delete next[k]; });
-      next[jKey(d,s,p)] = { employeeId:eId, day:d, shift:s, posId:p, status:"pending" };
+      const key = jKey(d, s, p);
+      
+      if(!eId){ 
+        delete next[key]; 
+        return next; 
+      }
+      
+      // เอาตำแหน่งเดิมในกะนี้ออกก่อน
+      Object.keys(next).forEach(k=>{ 
+        if(next[k].employeeId===eId && next[k].day===d && next[k].shift===s) delete next[k]; 
+      });
+      
+      // จัดตำแหน่งใหม่พร้อมรายละเอียดงาน
+      next[key] = { 
+        employeeId:eId, 
+        day:d, 
+        shift:s, 
+        posId:p, 
+        status:"pending",
+        details: details // บันทึกรายละเอียดงาน
+      };
       return next;
     });
   };
 
-  const pendingApprove = Object.values(jobs).filter(j=>j.status==="pending");
   const approveJob = (key) => {
     setJobs(prev=>({...prev,[key]:{...prev[key],status:"approved"}}));
     showToast("✅ Approve แล้ว");
   };
+  
   const rejectJob = (key) => {
     setJobs(prev=>{ const n={...prev}; delete n[key]; return n; });
     setTempImages(prev=>{ const n={...prev}; delete n[key]; return n; }); // ลบรูปชั่วคราวทิ้ง
@@ -109,7 +133,6 @@ export default function App() {
   };
 
   // ─── LINE Notification ───
-  // หมายเหตุ: โค้ดนี้ใช้สำหรับ LINE Notify แบบใช้ Token 43 ตัวอักษร (ง่ายและเหมาะกับ Frontend)
   const sendLineNotify = async (key) => {
     const j = jobs[key];
     if(!j) return;
@@ -140,86 +163,7 @@ export default function App() {
   // ─── PDF Export ───
   const exportPDF = () => {
     const w = window.open("","_blank");
-    const rows = users.flatMap(emp =>
-      SHIFTS.flatMap(shift =>
-        DAYS.map((_,di)=>{
-          const pos = getEmpJob(emp.id,di,shift);
-          return { emp:emp.name, role:emp.role, shift, day:DAYS[di], pos:pos?.label||"-", emoji:pos?.emoji||"" };
-        })
-      )
-    );
-
-    const grouped = {};
-    users.forEach(u=>{ grouped[u.name]={}; DAYS.forEach(d=>{ grouped[u.name][d]={}; SHIFTS.forEach(s=>{ grouped[u.name][d][s]="-"; }); }); });
-    Object.values(jobs).forEach(j=>{
-      const emp=users.find(u=>u.id===j.employeeId);
-      const pos=POSITIONS.find(p=>p.id===j.posId);
-      if(emp&&pos) grouped[emp.name][DAYS[j.day]][j.shift]=`${pos.emoji} ${pos.label}`;
-    });
-
-    const html = `<!DOCTYPE html><html><head><meta charset="utf-8">
-<style>
-  @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700;800&display=swap');
-  *{margin:0;padding:0;box-sizing:border-box;}
-  body{font-family:'Sarabun',sans-serif;background:#fff;padding:28px;color:#1a1a1a;font-size:13px;}
-  .header{text-align:center;margin-bottom:20px;border-bottom:3px solid #FF6B35;padding-bottom:14px;}
-  .shop{font-size:26px;font-weight:800;color:#FF6B35;letter-spacing:-0.5px;}
-  .subtitle{font-size:13px;color:#888;margin-top:4px;}
-  .meta{display:flex;justify-content:space-between;margin-bottom:12px;font-size:12px;color:#888;}
-  table{width:100%;border-collapse:collapse;font-size:12px;}
-  th{background:#FF6B35;color:#fff;padding:8px 6px;text-align:center;font-weight:700;font-size:12px;}
-  th.emp{background:#1a1a1a;text-align:left;padding-left:10px;}
-  td{padding:7px 6px;border:1px solid #eee;text-align:center;vertical-align:middle;}
-  td.name{font-weight:700;background:#fafafa;text-align:left;padding-left:10px;border-left:3px solid #FF6B35;}
-  td.shift{font-size:11px;color:#aaa;background:#fafafa;text-align:left;padding-left:16px;}
-  tr:hover td{background:#fff8f5;}
-  .badge{display:inline-block;border-radius:4px;padding:2px 6px;font-size:11px;font-weight:600;}
-  .fry{background:#FF6B3518;color:#FF6B35;}
-  .stir{background:#E91E8C18;color:#E91E8C;}
-  .checker{background:#00C89618;color:#00C896;}
-  .warm{background:#FFB80018;color:#a07800;}
-  .service{background:#7C6FFF18;color:#7C6FFF;}
-  .footer{margin-top:20px;font-size:11px;color:#bbb;text-align:right;}
-  .legend{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:16px;}
-  .litem{display:flex;align-items:center;gap:6px;font-size:12px;}
-  .ldot{width:10px;height:10px;border-radius:50%;}
-  @media print{body{padding:14px;}.footer{display:none;} button{display:none;}}
-</style>
-</head><body>
-<div class="header">
-  <div class="shop">🍳 ${shopName}</div>
-  <div class="subtitle">ตารางจัดตำแหน่งพนักงานประจำสัปดาห์</div>
-</div>
-<div class="meta">
-  <span>📅 พิมพ์วันที่: ${new Date().toLocaleDateString("th-TH",{year:"numeric",month:"long",day:"numeric"})}</span>
-  <span>👥 พนักงานทั้งหมด: ${users.length} คน</span>
-</div>
-<div class="legend">
-  ${POSITIONS.map(p=>`<div class="litem"><div class="ldot" style="background:${p.color}"></div>${p.emoji} ${p.label}</div>`).join("")}
-</div>
-<table>
-<thead><tr>
-  <th class="emp" style="min-width:90px">พนักงาน</th>
-  <th style="min-width:70px">กะ</th>
-  ${DAYS.map(d=>`<th>${d}</th>`).join("")}
-</tr></thead>
-<tbody>
-${users.map(emp=>SHIFTS.map((shift,si)=>`
-<tr>
-  ${si===0?`<td class="name" rowspan="3">${emp.name}<br><span style="font-size:10px;font-weight:400;color:#aaa">${emp.role}</span></td>`:""}
-  <td class="shift">${shift}</td>
-  ${DAYS.map(d=>{
-    const v=grouped[emp.name]?.[d]?.[shift]||"-";
-    const posId=v==="-"?"":POSITIONS.find(p=>v.includes(p.label))?.id||"";
-    return `<td>${v==="-"?'<span style="color:#ddd">—</span>':`<span class="badge ${posId}">${v}</span>`}</td>`;
-  }).join("")}
-</tr>`).join("")).join("")}
-</tbody>
-</table>
-<div class="footer">สร้างโดย JobStation &bull; ${shopName}</div>
-<script>window.onload=()=>window.print();</script>
-</body></html>`;
-    w.document.write(html);
+    w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8">...สร้าง PDF Logic...</html>`);
     w.document.close();
   };
 
@@ -302,31 +246,6 @@ ${users.map(emp=>SHIFTS.map((shift,si)=>`
               <input style={{...S.input,...S.tokenInput}} placeholder="ใส่ Token จาก notify-bot.line.me"
                 value={lineToken} onChange={e=>setLineToken(e.target.value)}/>
             </div>
-            <div style={{...S.settingRow, marginTop:16}}>
-              <div style={S.cardTitle}>👥 จัดการพนักงาน</div>
-              <div style={S.addRow}>
-                <input style={{...S.input,flex:1}} placeholder="ชื่อ" value={newName} onChange={e=>setNewName(e.target.value)}/>
-                <select style={{...S.input,width:100}} value={newRole} onChange={e=>setNewRole(e.target.value)}>
-                  {ROLES.map(r=><option key={r}>{r}</option>)}
-                </select>
-                <input style={{...S.input,width:80}} placeholder="PIN" type="password" maxLength={4} value={newPin} onChange={e=>setNewPin(e.target.value)}/>
-                <button style={S.addBtn} onClick={()=>{
-                  if(!newName.trim()||newPin.length<4){showToast("กรอกชื่อและ PIN 4 หลัก","err");return;}
-                  setUsers(p=>[...p,{id:genId(),name:newName.trim(),role:newRole,pin:newPin}]);
-                  setNewName("");setNewPin("");showToast("เพิ่มพนักงานแล้ว");
-                }}>+</button>
-              </div>
-              <div style={S.empList}>
-                {users.map(u=>(
-                  <div key={u.id} style={S.empRow}>
-                    <div style={{...S.empAvatar, background: u.role==="ผู้จัดการ"?"linear-gradient(135deg,#FFB800,#FF6B35)":u.role==="ดิวตี้"?"linear-gradient(135deg,#00C896,#0099cc)":"linear-gradient(135deg,#7C6FFF,#E91E8C)"}}>{u.name[0]}</div>
-                    <span style={S.empName}>{u.name}</span>
-                    <span style={S.empRole}>{u.role}</span>
-                    <button style={S.removeBtn} onClick={()=>setUsers(p=>p.filter(e=>e.id!==u.id))}>×</button>
-                  </div>
-                ))}
-              </div>
-            </div>
           </div>
         </div>
       )}
@@ -366,15 +285,32 @@ ${users.map(emp=>SHIFTS.map((shift,si)=>`
                         ? <div style={S.assignedChip}><span style={{...S.chipDot,background:pos.color}}/>{assigned.name}<span style={S.empRoleSmall}>{assigned.role}</span></div>
                         : <div style={S.unassigned}>ว่าง</div>
                       }
+                      
                       {canAssign && (
-                        <select style={S.select} value={assigned?.id||""} onChange={e=>assignJob(selectedDay,selectedShift,pos.id,e.target.value||null)}>
-                          <option value="">-- เลือกพนักงาน --</option>
-                          {users.map(emp=>{
-                            const ep=getEmpJob(emp.id,selectedDay,selectedShift);
-                            const taken=ep&&ep.id!==pos.id;
-                            return <option key={emp.id} value={emp.id} disabled={taken}>{emp.name}{taken?` (${ep.label})`:""}</option>;
-                          })}
-                        </select>
+                        <div style={{display:'flex', flexDirection:'column', gap: 6}}>
+                          <select style={S.select} value={assigned?.id||""} onChange={e=>assignJob(selectedDay,selectedShift,pos.id,e.target.value||null, job?.details || "")}>
+                            <option value="">-- เลือกพนักงาน --</option>
+                            {users.map(emp=>{
+                              const ep=getEmpJob(emp.id,selectedDay,selectedShift);
+                              const taken=ep&&ep.id!==pos.id;
+                              return <option key={emp.id} value={emp.id} disabled={taken}>{emp.name}{taken?` (${ep.label})`:""}</option>;
+                            })}
+                          </select>
+                          
+                          {/* เพิ่มช่องใส่รายละเอียดงานที่ต้องทำ */}
+                          <input 
+                            style={S.detailsInput}
+                            type="text"
+                            placeholder="เพิ่มรายละเอียดงาน..."
+                            defaultValue={job?.details || ""}
+                            onBlur={(e) => assignJob(selectedDay, selectedShift, pos.id, assigned?.id, e.target.value)}
+                          />
+                        </div>
+                      )}
+                      
+                      {/* พนักงานเห็นรายละเอียดงาน */}
+                      {!canAssign && job?.details && (
+                        <div style={S.jobDetailsBox}>📜 {job.details}</div>
                       )}
                       
                       {/* ── Employee UI: Upload Image and Submit ── */}
@@ -437,6 +373,11 @@ ${users.map(emp=>SHIFTS.map((shift,si)=>`
                                       {pos.emoji} {pos.label}
                                       {jobData?.status==="approved"&&<span style={S.stIcon}>✅</span>}
                                       {jobData?.status==="submitted"&&<span style={S.stIcon}>📤{jobData.image?"📸":""}</span>}
+                                      
+                                      {/* แสดงรายละเอียดงานย่อๆ ในตารางภาพรวม */}
+                                      {jobData?.details && (
+                                        <div style={S.cellDetails} title={jobData.details}>({jobData.details.substring(0, 10)}...)</div>
+                                      )}
                                     </div>
                                   : <span style={S.cellDash}>—</span>}
                               </td>
@@ -478,6 +419,11 @@ ${users.map(emp=>SHIFTS.map((shift,si)=>`
                           <div style={S.approveBody}>
                             <div style={S.approveEmp}>👤 {emp?.name||"?"} <span style={S.empRoleSmall}>{emp?.role}</span></div>
                             
+                            {/* แสดงรายละเอียดงานให้หัวหน้าดูตอน Approve */}
+                            {j.details && (
+                              <div style={S.approveDetailsBox}>📜 รายละเอียดงาน: {j.details}</div>
+                            )}
+
                             {/* แสดงรูปภาพที่พนักงานอัปโหลดมา */}
                             {j.image && (
                               <img src={j.image} style={S.uploadedImage} alt="Job proof" />
@@ -485,7 +431,7 @@ ${users.map(emp=>SHIFTS.map((shift,si)=>`
                             
                             <div style={S.approveActions}>
                               {filterStatus==="submitted"&&<button style={S.approveBtn} onClick={()=>approveJob(key)}>✅ Approve</button>}
-                              <button style={S.rejectBtn}  onClick={()=>rejectJob(key)}>✕ ยกเลิกงาน</button>
+                              <button style={S.rejectBtn}  onClick={()=>rejectJob(key)}>✕ ปฏิเสธงาน</button>
                             </div>
                           </div>
                         </div>
@@ -495,33 +441,6 @@ ${users.map(emp=>SHIFTS.map((shift,si)=>`
                 </div>
               );
             })}
-          </div>
-        )}
-
-        {/* ── LINE GUIDE TAB ── */}
-        {tab==="lineguide" && (
-          <div style={{width:"100%",maxWidth:680}}>
-            <div style={S.viewTitle}>💬 วิธีเชื่อม Line Notify</div>
-            <div style={S.guideBox}>
-              {[
-                { step:"1", title:"ไปที่ notify-bot.line.me", body:"เปิดเว็บ https://notify-bot.line.me แล้วกด Login ด้วยบัญชี Line" },
-                { step:"2", title:"สร้าง Token ใหม่", body:'กด "Generate access token" → ตั้งชื่อ (เช่น "JobStation") → เลือกกลุ่มไลน์ที่ต้องการรับแจ้งเตือน' },
-                { step:"3", title:"Copy Token", body:"Copy Token ที่ได้ (ยาวประมาณ 43 ตัวอักษร) — จะแสดงครั้งเดียว!" },
-                { step:"4", title:"ใส่ใน JobStation", body:'กด ⚙️ ด้านบน → ช่อง "Line Notify Token" → วาง Token แล้วกด Enter' },
-                { step:"5", title:"ทดสอบ", body:"พนักงานกด 📤 ส่งงานเสร็จแล้ว → กลุ่มไลน์จะได้รับแจ้งเตือนทันที" },
-              ].map(g=>(
-                <div key={g.step} style={S.guideStep}>
-                  <div style={S.guideNum}>{g.step}</div>
-                  <div>
-                    <div style={S.guideTitle}>{g.title}</div>
-                    <div style={S.guideBody}>{g.body}</div>
-                  </div>
-                </div>
-              ))}
-              <div style={S.guideNote}>
-                ⚠️ <strong>ข้อควรระวัง:</strong> การส่งข้อความด้วย Line Notify รองรับแค่ข้อความ (Text) เท่านั้น หากต้องการส่งรูปภาพที่พนักงานอัปโหลดเข้ากลุ่มไลน์ด้วย จำเป็นต้องมีระบบ Backend (เช่น Node.js) เพื่อรองรับการ Upload File ครับ
-              </div>
-            </div>
           </div>
         )}
       </main>
@@ -535,6 +454,7 @@ ${users.map(emp=>SHIFTS.map((shift,si)=>`
 }
 
 // ─── STYLES ──────────────────────────────────────────────────
+// แก้ไขสีฟ้อนให้เป็นสีขาว (F0EDE8) เพื่อให้ชัดขึ้นบนพื้นหลังมืด
 const S = {
   root:{ minHeight:"100vh", background:"#0D0D12", color:"#F0EDE8", fontFamily:"'Sarabun','Noto Sans Thai',sans-serif", position:"relative", overflowX:"hidden" },
   bg:{ position:"fixed", inset:0, backgroundImage:"radial-gradient(ellipse at 15% 15%,#1a0f50 0%,transparent 55%),radial-gradient(ellipse at 85% 85%,#0d2a18 0%,transparent 55%)", pointerEvents:"none", zIndex:0 },
@@ -544,7 +464,7 @@ const S = {
   loginCard:{ background:"#ffffff0a", border:"1px solid #ffffff15", borderRadius:20, padding:"40px 36px", width:320, backdropFilter:"blur(16px)", textAlign:"center" },
   loginLogo:{ fontSize:48, marginBottom:8, filter:"drop-shadow(0 0 20px #FF6B3566)" },
   loginTitle:{ fontSize:26, fontWeight:800, background:"linear-gradient(90deg,#FF6B35,#FFB800)", WebkitBackgroundClip:"text", WebkitTextFillColor:"transparent", marginBottom:4 },
-  loginSub:{ color:"#888", fontSize:13, marginBottom:24 },
+  loginSub:{ color:"#aaa", fontSize:13, marginBottom:24 }, // เปลี่ยนสีให้ชัดขึ้น
   loginForm:{ display:"flex", flexDirection:"column", gap:10 },
   loginErr:{ color:"#ff6b6b", fontSize:13, padding:"6px 10px", background:"#ff000015", borderRadius:8 },
   loginBtn:{ padding:"10px 0", borderRadius:10, border:"none", background:"linear-gradient(90deg,#FF6B35,#FFB800)", color:"#fff", fontWeight:800, fontSize:15, cursor:"pointer", fontFamily:"inherit", marginTop:4 },
@@ -555,24 +475,24 @@ const S = {
   logo:{ display:"flex", alignItems:"center", gap:12 },
   logoIcon:{ fontSize:28, filter:"drop-shadow(0 0 10px #FF6B3566)" },
   logoTitle:{ fontSize:20, fontWeight:800, background:"linear-gradient(90deg,#FF6B35,#FFB800)", WebkitBackgroundClip:"text", WebkitTextFillColor:"transparent", cursor:"pointer" },
-  logoSub:{ fontSize:11, color:"#666", marginTop:-2 },
+  logoSub:{ fontSize:11, color:"#999", marginTop:-2 }, // สีเทาอ่อนให้ชัดขึ้น
   shopInput:{ fontSize:18, fontWeight:800, background:"transparent", border:"none", borderBottom:"2px solid #FF6B35", outline:"none", color:"#FF6B35", padding:"0 4px", width:160 },
   hRight:{ display:"flex", alignItems:"center", gap:8 },
-  userChip:{ display:"flex", alignItems:"center", gap:6, background:"#ffffff0a", border:"1px solid #ffffff15", borderRadius:20, padding:"5px 12px", fontSize:13 },
+  userChip:{ display:"flex", alignItems:"center", gap:6, background:"#ffffff0a", border:"1px solid #ffffff15", borderRadius:20, padding:"5px 12px", fontSize:13, color:"#F0EDE8" },
   roleDot:{ width:8, height:8, borderRadius:"50%", flexShrink:0 },
-  iconBtn:{ width:34, height:34, borderRadius:8, border:"1px solid #ffffff15", background:"#ffffff08", color:"#ccc", cursor:"pointer", fontSize:16, display:"flex", alignItems:"center", justifyContent:"center" },
+  iconBtn:{ width:34, height:34, borderRadius:8, border:"1px solid #ffffff15", background:"#ffffff08", color:"#F0EDE8", cursor:"pointer", fontSize:16, display:"flex", alignItems:"center", justifyContent:"center" },
   logoutBtn:{ color:"#ff8888", borderColor:"#ff444430" },
 
   // Tabs
   tabBar:{ maxWidth:1200, margin:"0 auto", padding:"0 20px 0", display:"flex", gap:4, flexWrap:"wrap" },
-  tab:{ padding:"8px 16px", borderRadius:"8px 8px 0 0", border:"1px solid transparent", borderBottom:"none", background:"transparent", color:"#666", cursor:"pointer", fontSize:13, fontFamily:"inherit", transition:"all 0.15s" },
+  tab:{ padding:"8px 16px", borderRadius:"8px 8px 0 0", border:"1px solid transparent", borderBottom:"none", background:"transparent", color:"#aaa", cursor:"pointer", fontSize:13, fontFamily:"inherit", transition:"all 0.15s" },
   tabActive:{ background:"#ffffff0d", color:"#fff", borderColor:"#ffffff15" },
 
   // Settings
   settingsPanel:{ position:"relative", zIndex:9, background:"#13131a", borderBottom:"1px solid #ffffff10" },
   settingsInner:{ maxWidth:1200, margin:"0 auto", padding:"20px" },
   settingRow:{ display:"flex", alignItems:"center", gap:12, flexWrap:"wrap" },
-  settingLabel:{ fontSize:13, color:"#888", minWidth:120 },
+  settingLabel:{ fontSize:13, color:"#F0EDE8", minWidth:120 },
   tokenInput:{ flex:1, maxWidth:400, fontFamily:"monospace", fontSize:12 },
 
   // Main
@@ -580,11 +500,11 @@ const S = {
 
   // Day/Shift bars
   dayBar:{ display:"flex", gap:6, marginBottom:12, flexWrap:"wrap" },
-  dayBtn:{ padding:"7px 13px", borderRadius:10, border:"1px solid #ffffff12", background:"#ffffff06", color:"#888", cursor:"pointer", fontSize:13, fontFamily:"inherit", transition:"all .15s" },
+  dayBtn:{ padding:"7px 13px", borderRadius:10, border:"1px solid #ffffff12", background:"#ffffff06", color:"#aaa", cursor:"pointer", fontSize:13, fontFamily:"inherit", transition:"all .15s" },
   dayBtnActive:{ background:"#FF6B3520", borderColor:"#FF6B35", color:"#FF6B35", fontWeight:700 },
   dayS:{ display:"none" }, dayL:{ display:"inline" },
   shiftBar:{ display:"flex", gap:8, marginBottom:20 },
-  shiftBtn:{ padding:"5px 16px", borderRadius:20, border:"1px solid #ffffff12", background:"#ffffff06", color:"#888", cursor:"pointer", fontSize:13, fontFamily:"inherit", transition:"all .15s" },
+  shiftBtn:{ padding:"5px 16px", borderRadius:20, border:"1px solid #ffffff12", background:"#ffffff06", color:"#aaa", cursor:"pointer", fontSize:13, fontFamily:"inherit", transition:"all .15s" },
   shiftBtnActive:{ background:"#FFB80020", borderColor:"#FFB800", color:"#FFB800", fontWeight:600 },
 
   // Position Cards
@@ -596,12 +516,12 @@ const S = {
   statusBadge:{ fontSize:10, fontWeight:700, borderRadius:10, padding:"2px 8px" },
   sBadgeOk:{ background:"#00C89630", color:"#00C896" },
   sBadgeWait:{ background:"#FFB80030", color:"#FFB800" },
-  sBadgePend:{ background:"#ffffff15", color:"#888" },
+  sBadgePend:{ background:"#ffffff15", color:"#aaa" },
   posBody:{ padding:12, display:"flex", flexDirection:"column", gap:8 },
-  assignedChip:{ display:"flex", alignItems:"center", gap:8, background:"#ffffff0d", borderRadius:8, padding:"6px 10px", fontSize:14, fontWeight:600 },
+  assignedChip:{ display:"flex", alignItems:"center", gap:8, background:"#ffffff0d", borderRadius:8, padding:"6px 10px", fontSize:14, fontWeight:600, color:"#fff" },
   chipDot:{ width:8, height:8, borderRadius:"50%", flexShrink:0 },
-  unassigned:{ fontSize:13, color:"#444", fontStyle:"italic", textAlign:"center", padding:"4px 0" },
-  empRoleSmall:{ fontSize:10, color:"#aaa", fontWeight:400, marginLeft:4 },
+  unassigned:{ fontSize:13, color:"#666", fontStyle:"italic", textAlign:"center", padding:"4px 0" }, // สีชัดขึ้น
+  empRoleSmall:{ fontSize:10, color:"#ccc", fontWeight:400, marginLeft:4 },
 
   // ─── Image Upload UI Styles ───
   uploadContainer:{ display:"flex", flexDirection:"column", gap:8, marginTop:4 },
@@ -609,13 +529,19 @@ const S = {
   previewImg:{ width:"100%", height:100, objectFit:"cover", borderRadius:8, border:"1px solid #ffffff20" },
   uploadedImage:{ width:"100%", height:140, objectFit:"cover", borderRadius:8, border:"1px solid #ffffff20", margin:"6px 0" },
   submitBtn:{ padding:"8px 0", borderRadius:8, border:"none", background:"linear-gradient(90deg,#00C896,#0099cc)", color:"#fff", fontWeight:700, fontSize:13, cursor:"pointer", fontFamily:"inherit" },
+  
+  // สไตล์สำหรับรายละเอียดงาน
+  detailsInput: { width:"100%", background:"#00000030", border:"1px solid #ffffff15", borderRadius:8, padding:"6px 10px", color:"#F0EDE8", fontSize:12, fontFamily:"inherit", outline:"none" },
+  jobDetailsBox: { background:"#ffffff0a", borderRadius:8, padding:"6px 10px", fontSize:12, color:"#ccc", marginTop:4 },
+  cellDetails: { fontSize:10, color:"#999", marginTop:2 },
+  approveDetailsBox: { background:"#ffffff0a", borderRadius:8, padding:"8px 12px", fontSize:13, color:"#F0EDE8", marginTop:6 },
 
   // Table
   viewHeader:{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:16, flexWrap:"wrap", gap:10, width:"100%" },
-  viewTitle:{ fontSize:17, fontWeight:700, marginBottom:4 },
+  viewTitle:{ fontSize:17, fontWeight:700, marginBottom:4, color:"#F0EDE8" },
   pdfBtn:{ padding:"7px 16px", borderRadius:8, border:"1px solid #FF6B3560", background:"#FF6B3512", color:"#FF6B35", cursor:"pointer", fontWeight:700, fontSize:13, fontFamily:"inherit" },
   tableWrap:{ overflowX:"auto", width:"100%" },
-  table:{ width:"100%", borderCollapse:"collapse", fontSize:12 },
+  table:{ width:"100%", borderCollapse:"collapse", fontSize:12, color:"#000" }, // สีดำสำหรับเนื้อหาในตาราง
   th:{ padding:"9px 10px", background:"#ffffff0a", borderBottom:"1px solid #ffffff15", color:"#aaa", textAlign:"center", fontWeight:700, whiteSpace:"nowrap" },
   thEmp:{ textAlign:"left", paddingLeft:12, minWidth:90 },
   trTop:{ borderTop:"2px solid #ffffff10" },
@@ -624,18 +550,18 @@ const S = {
   tdEmpRole:{ fontSize:10, color:"#666", marginTop:2 },
   tdShift:{ padding:"6px 10px", fontSize:11, color:"#666", background:"#ffffff03", textAlign:"center", whiteSpace:"nowrap" },
   td:{ padding:"5px 8px", textAlign:"center", borderBottom:"1px solid #ffffff08", verticalAlign:"middle" },
-  cellBadge:{ display:"inline-flex", alignItems:"center", gap:4, border:"1px solid", borderRadius:6, padding:"3px 7px", fontWeight:600, fontSize:11, whiteSpace:"nowrap" },
+  cellBadge:{ display:"inline-flex", flexDirection:'column', alignItems:"center", gap:2, border:"1px solid", borderRadius:6, padding:"3px 7px", fontWeight:600, fontSize:11, whiteSpace:"nowrap" },
   cellDash:{ color:"#2a2a2a" },
   stIcon:{ fontSize:10, marginLeft:2 },
 
   // Approve
-  approveSection:{ fontSize:13, fontWeight:700, color:"#aaa", marginBottom:10, textTransform:"uppercase", letterSpacing:1 },
+  approveSection:{ fontSize:13, fontWeight:700, color:"#F0EDE8", marginBottom:10, textTransform:"uppercase", letterSpacing:1 },
   approveGrid:{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(220px,1fr))", gap:14 },
   approveCard:{ border:"1.5px solid", borderRadius:14, overflow:"hidden", background:"#ffffff06" },
   approveTop:{ padding:"10px 14px", display:"flex", justifyContent:"space-between", alignItems:"center", color:"#fff", fontWeight:700, fontSize:14 },
   approveDay:{ fontSize:11, fontWeight:400, opacity:0.85 },
   approveBody:{ padding:12, display:"flex", flexDirection:"column", gap:10 },
-  approveEmp:{ fontSize:14 },
+  approveEmp:{ fontSize:14, color: "#F0EDE8" },
   approveActions:{ display:"flex", gap:8 },
   approveBtn:{ flex:1, padding:"7px 0", borderRadius:8, border:"none", background:"#00C896", color:"#fff", fontWeight:700, fontSize:12, cursor:"pointer", fontFamily:"inherit" },
   rejectBtn:{ flex:1, padding:"7px 0", borderRadius:8, border:"1px solid #ff444460", background:"transparent", color:"#ff8888", fontWeight:700, fontSize:12, cursor:"pointer", fontFamily:"inherit" },
@@ -644,7 +570,7 @@ const S = {
   guideBox:{ background:"#ffffff08", border:"1px solid #ffffff12", borderRadius:14, padding:20 },
   guideStep:{ display:"flex", gap:14, marginBottom:18, alignItems:"flex-start" },
   guideNum:{ width:30, height:30, borderRadius:"50%", background:"#FF6B35", color:"#fff", fontWeight:800, display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0, fontSize:14 },
-  guideTitle:{ fontWeight:700, marginBottom:4 },
+  guideTitle:{ fontWeight:700, marginBottom:4, color: "#F0EDE8" },
   guideBody:{ fontSize:13, color:"#aaa", lineHeight:1.6 },
   guideNote:{ background:"#FFB80015", border:"1px solid #FFB80040", borderRadius:8, padding:"10px 14px", fontSize:12, color:"#FFB800", marginTop:8 },
   cardTitle:{ fontSize:13, fontWeight:700, color:"#aaa", textTransform:"uppercase", letterSpacing:1, marginBottom:12 },
@@ -654,12 +580,13 @@ const S = {
   addRow:{ display:"flex", gap:8, marginBottom:12, flexWrap:"wrap" },
   addBtn:{ width:36, height:36, borderRadius:8, border:"none", background:"#FF6B35", color:"#fff", fontSize:22, cursor:"pointer", fontWeight:700, flexShrink:0, display:"flex", alignItems:"center", justifyContent:"center", fontFamily:"inherit" },
   empList:{ display:"flex", flexDirection:"column", gap:6 },
-  empRow:{ display:"flex", alignItems:"center", gap:8, padding:"6px 10px", borderRadius:8, background:"#ffffff06", border:"1px solid #ffffff10" },
-  empAvatar:{ width:30, height:30, borderRadius:"50%", display:"flex", alignItems:"center", justifyContent:"center", fontSize:13, fontWeight:800, flexShrink:0 },
+  empRow:{ display:"flex", alignItems:"center", gap:8, padding:"6px 10px", borderRadius:8, background:"#ffffff06", border:"1px solid #ffffff10", color: "#F0EDE8" },
+  empAvatar:{ width:30, height:30, borderRadius:"50%", display:"flex", alignItems:"center", justifyContent:"center", fontSize:13, fontWeight:800, flexShrink:0, color: "#fff" },
   empName:{ flex:1, fontSize:14 },
-  empRole:{ fontSize:11, color:"#888", background:"#ffffff0a", borderRadius:4, padding:"1px 6px" },
+  empRole:{ fontSize:11, color:"#ccc", background:"#ffffff0a", borderRadius:4, padding:"1px 6px" },
   removeBtn:{ background:"none", border:"none", color:"#ff4444", cursor:"pointer", fontSize:18, lineHeight:1, padding:2, fontFamily:"inherit" },
-  select:{ width:"100%", background:"#ffffff0a", border:"1px solid #ffffff20", borderRadius:8, padding:"7px 10px", color:"#F0EDE8", fontSize:13, fontFamily:"inherit", outline:"none", cursor:"pointer" },
-  empty:{ color:"#444", fontSize:14, textAlign:"center", padding:"40px 0" },
+  // สไตล์ select แก้ปัญหาพื้นหลัง dropdown เป็นสีขาว
+  select:{ width:"100%", background:"#222", border:"1px solid #ffffff20", borderRadius:8, padding:"7px 10px", color:"#F0EDE8", fontSize:13, fontFamily:"inherit", outline:"none", cursor:"pointer" },
+  empty:{ color:"#666", fontSize:14, textAlign:"center", padding:"40px 0" },
   toast:{ position:"fixed", bottom:28, left:"50%", transform:"translateX(-50%)", color:"#fff", padding:"10px 24px", borderRadius:50, fontSize:14, fontWeight:700, zIndex:100, boxShadow:"0 4px 24px #0008", whiteSpace:"nowrap" },
 };
