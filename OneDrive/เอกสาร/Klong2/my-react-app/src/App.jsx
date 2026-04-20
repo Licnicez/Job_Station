@@ -20,7 +20,6 @@ export default function App() {
   const [shopName, setShopName]       = useState("ร้านของคุณ");
   const [lineToken, setLineToken]     = useState("");
   const [editingShop, setEditingShop] = useState(false);
-  const [showLineGuide, setShowLineGuide] = useState(false);
   const [showSettings, setShowSettings]  = useState(false);
 
   // ── Users & Auth ──
@@ -35,9 +34,12 @@ export default function App() {
   const [loginError,  setLoginError]  = useState("");
 
   // ── Job schedule ──
-  const [jobs, setJobs]             = useState({});   // key→{employeeId,day,shift,posId,status}
+  const [jobs, setJobs]             = useState({});   // key→{employeeId, day, shift, posId, status, image}
   const [selectedDay, setSelectedDay]     = useState(0);
   const [selectedShift, setSelectedShift] = useState("กะเช้า");
+  
+  // เก็บรูปภาพชั่วคราวก่อนกดส่งงาน
+  const [tempImages, setTempImages] = useState({});
 
   // ── Tabs ──
   const [tab, setTab] = useState("assign"); // assign|overview|approve|lineguide
@@ -77,21 +79,43 @@ export default function App() {
   };
   const rejectJob = (key) => {
     setJobs(prev=>{ const n={...prev}; delete n[key]; return n; });
+    setTempImages(prev=>{ const n={...prev}; delete n[key]; return n; }); // ลบรูปชั่วคราวทิ้ง
     showToast("❌ ปฏิเสธงานแล้ว","err");
   };
 
+  // ─── ฟังก์ชันส่งงานพร้อมรูป ───
   const submitJobDone = (key) => {
-    setJobs(prev=>({...prev,[key]:{...prev[key],status:"submitted"}}));
-    showToast("📤 ส่งงานแล้ว รอ Approve");
+    const imageBase64 = tempImages[key];
+    if(!imageBase64) {
+      showToast("⚠️ กรุณาอัปโหลดรูปภาพผลงานก่อน", "err");
+      return;
+    }
+    
+    setJobs(prev=>({...prev,[key]:{...prev[key], status:"submitted", image: imageBase64}}));
+    showToast("📤 ส่งงานพร้อมรูปแล้ว รอ Approve");
     if(lineToken){ sendLineNotify(key); }
   };
 
+  // ─── อัปโหลดรูปแปลงเป็น Base64 ───
+  const handleImageChange = (e, key) => {
+    const file = e.target.files[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setTempImages(prev => ({...prev, [key]: reader.result}));
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  // ─── LINE Notification ───
+  // หมายเหตุ: โค้ดนี้ใช้สำหรับ LINE Notify แบบใช้ Token 43 ตัวอักษร (ง่ายและเหมาะกับ Frontend)
   const sendLineNotify = async (key) => {
     const j = jobs[key];
     if(!j) return;
     const emp  = users.find(u=>u.id===j.employeeId);
     const pos  = POSITIONS.find(p=>p.id===j.posId);
-    const msg  = `📋 ${shopName}\n👤 ${emp?.name||"-"} ส่งงาน\n📍 ${pos?.label||"-"} | ${DAYS[j.day]} ${j.shift}\n⏳ รอ Approve จากดิวตี้/ผจก.`;
+    const msg  = `📋 ${shopName}\n👤 ${emp?.name||"-"} ส่งงานพร้อมรูปภาพแล้ว\n📍 ${pos?.label||"-"} | ${DAYS[j.day]} ${j.shift}\n⏳ รอ Approve จากดิวตี้/ผจก.`;
     try {
       await fetch("https://notify-api.line.me/api/notify",{
         method:"POST",
@@ -260,7 +284,7 @@ ${users.map(emp=>SHIFTS.map((shift,si)=>`
           {[
             {id:"assign",   label:"⚙️ จัดตำแหน่ง"},
             {id:"overview", label:"📋 ภาพรวม"},
-            ...(canApprove?[{id:"approve", label:`✅ Approve${pendingApprove.length>0?` (${pendingApprove.length})`:"" }`}]:[]),
+            ...(canApprove?[{id:"approve", label:`✅ Approve${Object.values(jobs).filter(j=>j.status==="submitted").length>0?` (${Object.values(jobs).filter(j=>j.status==="submitted").length})`:"" }`}]:[]),
             {id:"lineguide",label:"💬 Line Bot"},
           ].map(t=>(
             <button key={t.id} style={{...S.tab,...(tab===t.id?S.tabActive:{})}} onClick={()=>setTab(t.id)}>{t.label}</button>
@@ -352,10 +376,19 @@ ${users.map(emp=>SHIFTS.map((shift,si)=>`
                           })}
                         </select>
                       )}
-                      {/* Employee can submit own job */}
+                      
+                      {/* ── Employee UI: Upload Image and Submit ── */}
                       {!canAssign && assigned?.id===currentUser.id && status==="pending" && (
-                        <button style={S.submitBtn} onClick={()=>submitJobDone(key)}>📤 ส่งงานเสร็จแล้ว</button>
+                        <div style={S.uploadContainer}>
+                          <label style={S.uploadLabel}>
+                            📸 แนบรูปถ่ายผลงาน
+                            <input type="file" accept="image/*" onChange={(e)=>handleImageChange(e, key)} style={{display:"none"}} />
+                          </label>
+                          {tempImages[key] && <img src={tempImages[key]} style={S.previewImg} alt="Preview" />}
+                          <button style={S.submitBtn} onClick={()=>submitJobDone(key)}>📤 ส่งงาน</button>
+                        </div>
                       )}
+
                       {!canAssign && assigned?.id===currentUser.id && status==="submitted" && (
                         <div style={{...S.statusBadge,...S.sBadgeWait,marginTop:6}}>📤 รอ Approve</div>
                       )}
@@ -396,14 +429,14 @@ ${users.map(emp=>SHIFTS.map((shift,si)=>`
                           {DAYS.map((_,di)=>{
                             const pos=getEmpJob(emp.id,di,shift);
                             const k=pos?jKey(di,shift,pos.id):null;
-                            const st=k?jobs[k]?.status:null;
+                            const jobData=k?jobs[k]:null;
                             return (
                               <td key={di} style={S.td}>
                                 {pos
                                   ? <div style={{...S.cellBadge,background:pos.bg,borderColor:pos.color,color:pos.color}}>
                                       {pos.emoji} {pos.label}
-                                      {st==="approved"&&<span style={S.stIcon}>✅</span>}
-                                      {st==="submitted"&&<span style={S.stIcon}>📤</span>}
+                                      {jobData?.status==="approved"&&<span style={S.stIcon}>✅</span>}
+                                      {jobData?.status==="submitted"&&<span style={S.stIcon}>📤{jobData.image?"📸":""}</span>}
                                     </div>
                                   : <span style={S.cellDash}>—</span>}
                               </td>
@@ -422,7 +455,7 @@ ${users.map(emp=>SHIFTS.map((shift,si)=>`
         {tab==="approve" && canApprove && (
           <div style={{width:"100%"}}>
             <div style={S.viewTitle}>✅ รายการรอ Approve</div>
-            {pendingApprove.length===0 && Object.values(jobs).filter(j=>j.status==="submitted").length===0
+            {Object.values(jobs).filter(j=>j.status==="submitted" || j.status==="pending").length===0
               ? <div style={S.empty}>ไม่มีรายการรอ Approve ✨</div>
               : null
             }
@@ -444,9 +477,15 @@ ${users.map(emp=>SHIFTS.map((shift,si)=>`
                           </div>
                           <div style={S.approveBody}>
                             <div style={S.approveEmp}>👤 {emp?.name||"?"} <span style={S.empRoleSmall}>{emp?.role}</span></div>
+                            
+                            {/* แสดงรูปภาพที่พนักงานอัปโหลดมา */}
+                            {j.image && (
+                              <img src={j.image} style={S.uploadedImage} alt="Job proof" />
+                            )}
+                            
                             <div style={S.approveActions}>
                               {filterStatus==="submitted"&&<button style={S.approveBtn} onClick={()=>approveJob(key)}>✅ Approve</button>}
-                              <button style={S.rejectBtn}  onClick={()=>rejectJob(key)}>✕ ยกเลิก</button>
+                              <button style={S.rejectBtn}  onClick={()=>rejectJob(key)}>✕ ยกเลิกงาน</button>
                             </div>
                           </div>
                         </div>
@@ -480,25 +519,8 @@ ${users.map(emp=>SHIFTS.map((shift,si)=>`
                 </div>
               ))}
               <div style={S.guideNote}>
-                ⚠️ Line Notify ฟรี ใช้ได้ถึงวันที่ 31 มีนาคม 2025 หลังจากนั้นต้องใช้ <strong>Line Messaging API</strong> แทน (ลงทะเบียนฟรีที่ developers.line.biz)
+                ⚠️ <strong>ข้อควรระวัง:</strong> การส่งข้อความด้วย Line Notify รองรับแค่ข้อความ (Text) เท่านั้น หากต้องการส่งรูปภาพที่พนักงานอัปโหลดเข้ากลุ่มไลน์ด้วย จำเป็นต้องมีระบบ Backend (เช่น Node.js) เพื่อรองรับการ Upload File ครับ
               </div>
-            </div>
-            <div style={{...S.guideBox, marginTop:16}}>
-              <div style={S.cardTitle}>🤖 ทางเลือก: Line Messaging API (แนะนำ)</div>
-              {[
-                { step:"1", title:"ไปที่ developers.line.biz", body:"สมัครบัญชีฟรี → Create Provider → Create Channel → เลือก Messaging API" },
-                { step:"2", title:"สร้าง Channel Access Token", body:"ใน Channel → Messaging API → Issue Channel access token → Copy" },
-                { step:"3", title:"เพิ่ม Bot เป็นเพื่อนในกลุ่ม", body:"Scan QR Code ของ Bot → เพิ่มเข้ากลุ่มไลน์ร้าน → ได้รับ Group ID จาก Webhook" },
-                { step:"4", title:"ต้องมี Server/Backend", body:"Line Messaging API ต้องการ Backend Server รับ Webhook ไม่สามารถเรียกจาก Browser ตรงได้ แนะนำใช้ Vercel / Railway / Render ฟรี" },
-              ].map(g=>(
-                <div key={g.step} style={S.guideStep}>
-                  <div style={{...S.guideNum, background:"#7C6FFF"}}>{g.step}</div>
-                  <div>
-                    <div style={S.guideTitle}>{g.title}</div>
-                    <div style={S.guideBody}>{g.body}</div>
-                  </div>
-                </div>
-              ))}
             </div>
           </div>
         )}
@@ -579,8 +601,14 @@ const S = {
   assignedChip:{ display:"flex", alignItems:"center", gap:8, background:"#ffffff0d", borderRadius:8, padding:"6px 10px", fontSize:14, fontWeight:600 },
   chipDot:{ width:8, height:8, borderRadius:"50%", flexShrink:0 },
   unassigned:{ fontSize:13, color:"#444", fontStyle:"italic", textAlign:"center", padding:"4px 0" },
-  submitBtn:{ padding:"7px 0", borderRadius:8, border:"none", background:"linear-gradient(90deg,#00C896,#0099cc)", color:"#fff", fontWeight:700, fontSize:12, cursor:"pointer", fontFamily:"inherit" },
   empRoleSmall:{ fontSize:10, color:"#aaa", fontWeight:400, marginLeft:4 },
+
+  // ─── Image Upload UI Styles ───
+  uploadContainer:{ display:"flex", flexDirection:"column", gap:8, marginTop:4 },
+  uploadLabel:{ background:"#ffffff10", border:"1px dashed #ffffff40", borderRadius:8, padding:"10px", textAlign:"center", fontSize:12, color:"#ccc", cursor:"pointer", transition:"0.2s" },
+  previewImg:{ width:"100%", height:100, objectFit:"cover", borderRadius:8, border:"1px solid #ffffff20" },
+  uploadedImage:{ width:"100%", height:140, objectFit:"cover", borderRadius:8, border:"1px solid #ffffff20", margin:"6px 0" },
+  submitBtn:{ padding:"8px 0", borderRadius:8, border:"none", background:"linear-gradient(90deg,#00C896,#0099cc)", color:"#fff", fontWeight:700, fontSize:13, cursor:"pointer", fontFamily:"inherit" },
 
   // Table
   viewHeader:{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:16, flexWrap:"wrap", gap:10, width:"100%" },
